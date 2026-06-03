@@ -1,0 +1,140 @@
+// Prisma schema for the NVIDIA NIM AI chat application.
+// Datasource: PostgreSQL. Run `npm run db:push` (or `db:migrate`) after setting DATABASE_URL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum AttachmentKind {
+  IMAGE
+  VIDEO
+  DOCUMENT
+}
+
+/// Application user, keyed to a Clerk identity. Holds profile + the encrypted
+/// per-user NVIDIA NIM API key. AI generation parameters live on UserSettings.
+model User {
+  id              String   @id @default(cuid())
+  clerkId         String   @unique
+  email           String   @unique
+  name            String?
+  imageUrl        String?
+  /// AES-256-GCM ciphertext of the NVIDIA NIM API key ("iv:authTag:data"). Never sent to the client.
+  encryptedApiKey String?
+  onboarded       Boolean  @default(false)
+  theme           String   @default("system")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  settings      UserSettings?
+  conversations Conversation[]
+  metrics       GenerationMetric[]
+
+  @@index([clerkId])
+}
+
+/// Single source of truth for a user's AI generation configuration.
+model UserSettings {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferredModel   String   @default("qwen/qwen3.5-397b-a17b")
+  temperature      Float    @default(0.7)
+  maxTokens        Int      @default(4096)
+  topP             Float    @default(0.8)
+  topK             Int      @default(20)
+  systemPrompt     String?  @db.Text
+  reasoningDefault Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  title     String   @default("New chat")
+  pinned    Boolean  @default(false)
+  /// Per-conversation model selection. Defaults to the user's preferred model
+  /// (UserSettings.preferredModel) for new chats; persists the last/explicit choice.
+  model     String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages Message[]
+  metrics  GenerationMetric[]
+
+  @@index([userId])
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id               String   @id @default(cuid())
+  conversationId   String
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role             Role
+  content          String   @db.Text
+  /// Captured reasoning / thinking trace when reasoning mode is enabled.
+  reasoning        String?  @db.Text
+  model            String?
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
+  createdAt        DateTime @default(now())
+
+  attachments Attachment[]
+  metric      GenerationMetric?
+
+  @@index([conversationId])
+  @@index([conversationId, createdAt])
+}
+
+model Attachment {
+  id        String         @id @default(cuid())
+  messageId String
+  message   Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  url       String
+  name      String
+  mimeType  String
+  size      Int
+  kind      AttachmentKind
+  createdAt DateTime       @default(now())
+
+  @@index([messageId])
+}
+
+/// Per-generation performance metrics, surfaced under assistant messages and
+/// aggregated on the analytics dashboard.
+model GenerationMetric {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId   String?
+  conversation     Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  messageId        String?  @unique
+  message          Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  model            String
+  reasoningEnabled Boolean  @default(false)
+  totalTimeMs      Int
+  ttftMs           Int
+  tokensPerSecond  Float
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([conversationId])
+}
