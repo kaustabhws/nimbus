@@ -18,7 +18,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { NIM_MODELS, getModel, DEFAULT_MODEL_ID } from "@/lib/constants";
+import { DEFAULT_MODEL_ID } from "@/lib/constants";
+import { useModelsStore } from "@/features/chat/store/models-store";
 
 interface Props {
   open: boolean;
@@ -34,8 +35,11 @@ export function RegenerateDialog({
   currentModel,
   onConfirm,
 }: Props) {
+  const models = useModelsStore((s) => s.models);
   const initial =
-    currentModel && getModel(currentModel) ? currentModel : DEFAULT_MODEL_ID;
+    currentModel && models.some((m) => m.id === currentModel)
+      ? currentModel
+      : DEFAULT_MODEL_ID;
   const [model, setModel] = useState(initial);
 
   // Reset the selection to the current model each time the dialog opens.
@@ -62,7 +66,7 @@ export function RegenerateDialog({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {NIM_MODELS.map((m) => (
+              {models.map((m) => (
                 <SelectItem key={m.id} value={m.id}>
                   {m.label}
                 </SelectItem>

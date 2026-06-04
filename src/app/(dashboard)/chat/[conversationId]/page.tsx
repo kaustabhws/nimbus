@@ -4,12 +4,16 @@ import { ensureUser } from "@/lib/auth";
 import { getConversationWithMessages } from "@/features/chat/lib/queries";
 import { ChatShell } from "@/features/chat/components/chat-shell";
 import { ChatTopbar } from "@/features/chat/components/chat-topbar";
-import { DEFAULT_MODEL_ID, getModel } from "@/lib/constants";
+import { DEFAULT_MODEL_ID, isKnownModel } from "@/lib/constants";
 
-/** Resolve the model to default to, preferring valid known model ids in order. */
-function resolveModel(...candidates: (string | null | undefined)[]): string {
+/** Resolve the model to default to, preferring the first known id (built-in or
+ *  one of the user's custom models). */
+function resolveModel(
+  customModels: string[],
+  ...candidates: (string | null | undefined)[]
+): string {
   for (const c of candidates) {
-    if (c && getModel(c)) return c;
+    if (c && isKnownModel(c, customModels)) return c;
   }
   return DEFAULT_MODEL_ID;
 }
@@ -45,6 +49,7 @@ export default async function ConversationPage({ params }: PageProps) {
           conversationId={data.conversation.id}
           initialMessages={data.messages}
           defaultModel={resolveModel(
+            settings?.customModels ?? [],
             data.conversation.model,
             settings?.preferredModel,
           )}

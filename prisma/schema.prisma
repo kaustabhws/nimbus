@@ -56,6 +56,9 @@ model UserSettings {
   topK             Int      @default(20)
   systemPrompt     String?  @db.Text
   reasoningDefault Boolean  @default(false)
+  /// User-added custom model id strings (e.g. "stepfun-ai/step-3.7-flash"),
+  /// verified against NIM before being saved.
+  customModels     String[] @default([])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }

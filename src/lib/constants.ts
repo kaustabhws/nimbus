@@ -12,6 +12,8 @@ export interface ModelInfo {
   /** Model accepts image/video content parts. */
   supportsVision: boolean;
   contextWindow: number;
+  /** True for user-added custom models (capabilities unknown → treated as text). */
+  custom?: boolean;
 }
 
 // Model ids verified against the NVIDIA build catalog (build.nvidia.com /
@@ -96,6 +98,24 @@ export const DEFAULT_MODEL_ID = NIM_MODELS[0].id;
 
 export function getModel(id: string): ModelInfo | undefined {
   return NIM_MODELS.find((m) => m.id === id);
+}
+
+/** Build a ModelInfo for a user-added custom model id (capabilities unknown). */
+export function toCustomModel(id: string): ModelInfo {
+  return {
+    id,
+    label: id,
+    description: "Custom model",
+    supportsReasoning: false,
+    supportsVision: false,
+    contextWindow: 0,
+    custom: true,
+  };
+}
+
+/** Whether a model id is a known built-in or one of the user's custom models. */
+export function isKnownModel(id: string, customModels: string[] = []): boolean {
+  return !!getModel(id) || customModels.includes(id);
 }
 
 /** Default generation configuration applied at onboarding. */

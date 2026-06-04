@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { useFormContext } from "react-hook-form";
+import { toast } from "sonner";
+import { Plus, X } from "lucide-react";
 import {
   FormControl,
   FormDescription,
@@ -20,17 +23,40 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { GENERATION_LIMITS, NIM_MODELS } from "@/lib/constants";
+import { Button } from "@/components/ui/button";
+import { AddCustomModelDialog } from "@/features/chat/components/add-custom-model-dialog";
+import { useModelsStore } from "@/features/chat/store/models-store";
+import { removeCustomModel } from "@/actions/models";
+import { GENERATION_LIMITS } from "@/lib/constants";
 import type { GenerationConfigInput } from "@/lib/validations";
 
 /**
  * Shared generation-parameter fields. Render inside a react-hook-form
  * `<Form>` provider whose values include the generation config keys.
+ * `allowCustomModels` enables adding/removing custom models (settings only —
+ * not onboarding, where no API key exists yet to verify against).
  */
-export function GenerationFields() {
+export function GenerationFields({
+  allowCustomModels = false,
+}: {
+  allowCustomModels?: boolean;
+}) {
   const form = useFormContext<GenerationConfigInput>();
   const selectedModel = form.watch("preferredModel");
-  const modelInfo = NIM_MODELS.find((m) => m.id === selectedModel);
+  const models = useModelsStore((s) => s.models);
+  const customIds = useModelsStore((s) => s.customIds);
+  const removeFromStore = useModelsStore((s) => s.remove);
+  const modelInfo = models.find((m) => m.id === selectedModel);
+  const [addOpen, setAddOpen] = useState(false);
+
+  async function handleRemoveCustom(id: string) {
+    removeFromStore(id);
+    if (selectedModel === id && models[0]) {
+      form.setValue("preferredModel", models[0].id);
+    }
+    const res = await removeCustomModel(id);
+    if (!res.success) toast.error(res.error);
+  }
 
   return (
     <div className="space-y-6">
@@ -47,7 +73,7 @@ export function GenerationFields() {
                 </SelectTrigger>
               </FormControl>
               <SelectContent>
-                {NIM_MODELS.map((m) => (
+                {models.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
                     <div className="flex flex-col">
                       <span>{m.label}</span>
@@ -59,7 +85,9 @@ export function GenerationFields() {
                 ))}
               </SelectContent>
             </Select>
-            {(modelInfo?.supportsReasoning || modelInfo?.supportsVision) && (
+            {(modelInfo?.supportsReasoning ||
+              modelInfo?.supportsVision ||
+              modelInfo?.custom) && (
               <div className="flex flex-wrap gap-1.5">
                 {modelInfo?.supportsReasoning && (
                   <Badge variant="secondary">Reasoning</Badge>
@@ -67,6 +95,45 @@ export function GenerationFields() {
                 {modelInfo?.supportsVision && (
                   <Badge variant="secondary">Vision</Badge>
                 )}
+                {modelInfo?.custom && <Badge variant="outline">Custom</Badge>}
+              </div>
+            )}
+
+            {allowCustomModels && (
+              <div className="space-y-2 pt-1">
+                {customIds.length > 0 && (
+                  <ul className="space-y-1">
+                    {customIds.map((id) => (
+                      <li
+                        key={id}
+                        className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-sm"
+                      >
+                        <span className="truncate font-mono text-xs">{id}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCustom(id)}
+                          className="text-muted-foreground hover:text-destructive shrink-0"
+                          aria-label={`Remove ${id}`}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAddOpen(true)}
+                >
+                  <Plus className="size-3.5" /> Add custom model
+                </Button>
+                <AddCustomModelDialog
+                  open={addOpen}
+                  onOpenChange={setAddOpen}
+                  onAdded={(id) => form.setValue("preferredModel", id)}
+                />
               </div>
             )}
             <FormMessage />

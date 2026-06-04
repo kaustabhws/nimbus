@@ -14,6 +14,7 @@ import {
   Brain,
   Loader2,
   Paperclip,
+  Plus,
   Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,10 +31,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AttachmentPreview } from "@/features/chat/components/attachment-preview";
+import { AddCustomModelDialog } from "@/features/chat/components/add-custom-model-dialog";
 import { useChatStore } from "@/features/chat/store/chat-store";
+import { useModelsStore } from "@/features/chat/store/models-store";
 import { useUploadThing } from "@/services/storage/uploadthing";
 import { downscaleImage } from "@/features/chat/lib/downscale-image";
-import { NIM_MODELS, getModel } from "@/lib/constants";
+import { getModel } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { AttachmentKind, PendingAttachment } from "@/types/chat";
 
@@ -69,6 +72,10 @@ export const ChatComposer = forwardRef<ComposerHandle, Props>(
 
     const status = useChatStore((s) => s.status);
     const isBusy = status !== "idle";
+
+    const models = useModelsStore((s) => s.models);
+    const [modelSelectOpen, setModelSelectOpen] = useState(false);
+    const [addModelOpen, setAddModelOpen] = useState(false);
 
     const modelInfo = getModel(model);
     const canReason = modelInfo?.supportsReasoning ?? false;
@@ -235,7 +242,12 @@ export const ChatComposer = forwardRef<ComposerHandle, Props>(
               </TooltipContent>
             </Tooltip>
 
-            <Select value={model} onValueChange={onModelChange}>
+            <Select
+              open={modelSelectOpen}
+              onOpenChange={setModelSelectOpen}
+              value={model}
+              onValueChange={onModelChange}
+            >
               <SelectTrigger
                 size="sm"
                 className="h-8 max-w-45 border-0 bg-transparent text-xs shadow-none hover:bg-accent"
@@ -243,11 +255,23 @@ export const ChatComposer = forwardRef<ComposerHandle, Props>(
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {NIM_MODELS.map((m) => (
+                {models.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
                     {m.label}
                   </SelectItem>
                 ))}
+                <div className="mt-1 border-t pt-1">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground"
+                    onClick={() => {
+                      setModelSelectOpen(false);
+                      setAddModelOpen(true);
+                    }}
+                  >
+                    <Plus className="size-3.5" /> Add custom model
+                  </button>
+                </div>
               </SelectContent>
             </Select>
 
@@ -282,6 +306,12 @@ export const ChatComposer = forwardRef<ComposerHandle, Props>(
         <p className="mt-2 text-center text-[11px] text-muted-foreground">
           Nimbus can make mistakes. Verify important information.
         </p>
+
+        <AddCustomModelDialog
+          open={addModelOpen}
+          onOpenChange={setAddModelOpen}
+          onAdded={(id) => onModelChange(id)}
+        />
       </div>
     );
   },

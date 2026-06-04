@@ -1,13 +1,23 @@
 import { z } from "zod";
-import { GENERATION_LIMITS, NIM_MODELS } from "@/lib/constants";
+import { GENERATION_LIMITS } from "@/lib/constants";
 
-const modelIds = NIM_MODELS.map((m) => m.id) as [string, ...string[]];
+/** A NIM model id: "publisher/model" with optional dots, dashes, colons. */
+export const customModelSchema = z
+  .string()
+  .trim()
+  .min(3, "Enter a model id")
+  .max(200)
+  .regex(
+    /^[A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+$/,
+    "Use the format publisher/model, e.g. stepfun-ai/step-3.7-flash",
+  );
+
+const modelIdField = z.string().trim().min(1).max(200);
 
 /** Generation parameters shared by onboarding and settings. */
 export const generationConfigSchema = z.object({
-  preferredModel: z.enum(modelIds, {
-    message: "Select a valid model",
-  }),
+  // Accepts built-in and custom models; custom ids are verified separately.
+  preferredModel: modelIdField,
   temperature: z
     .number()
     .min(GENERATION_LIMITS.temperature.min)
@@ -75,7 +85,7 @@ export const chatRequestSchema = z.object({
   conversationId: z.string().min(1).optional(),
   content: z.string().max(32000),
   attachments: z.array(chatAttachmentSchema).max(8).optional().default([]),
-  model: z.enum(modelIds).optional(),
+  model: modelIdField.optional(),
   reasoning: z.boolean().optional(),
   /** When regenerating, the assistant message id to replace. */
   regenerate: z.boolean().optional(),

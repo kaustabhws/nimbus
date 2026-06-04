@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { renameConversationSchema } from "@/lib/validations";
-import { getModel } from "@/lib/constants";
+import { isKnownModel } from "@/lib/constants";
 import type { ActionResult } from "@/actions/user";
 
 /** Verify the conversation belongs to the current user; returns it or null. */
@@ -36,7 +36,9 @@ export async function setConversationModel(
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) return { success: false, error: "Not authenticated" };
-  if (!getModel(model)) return { success: false, error: "Unknown model" };
+  if (!isKnownModel(model, user.settings?.customModels ?? [])) {
+    return { success: false, error: "Unknown model" };
+  }
 
   const owned = await ownedConversation(user.id, conversationId);
   if (!owned) return { success: false, error: "Conversation not found" };

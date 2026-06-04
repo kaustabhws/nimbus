@@ -243,3 +243,71 @@ export class NimProvider implements AIProvider {
     }
   }
 }
+
+/** Pull a human-readable message out of a NIM JSON/text error body. */
+function parseNimError(status: number, body: string): string {
+  try {
+    const json = JSON.parse(body);
+    const msg = json?.error?.message ?? json?.message ?? json?.detail;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  } catch {
+    /* not JSON */
+  }
+  return body.slice(0, 300) || `Request failed with status ${status}`;
+}
+
+/**
+ * Verify a model id is usable with the given key by sending one tiny
+ * non-streaming completion. Returns `{ ok }` or `{ ok:false, error }` with a
+ * reason suitable for showing to the user. No thinking controls are sent so
+ * tokenizer-strict models (e.g. Mistral) don't 400 spuriously.
+ */
+export async function verifyNimModel(
+  apiKey: string,
+  modelId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const res = await fetch(`${NIM_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [{ role: "user", content: "Hi" }],
+        max_tokens: 8,
+        temperature: 0,
+        stream: false,
+      }),
+      signal: controller.signal,
+    });
+
+    if (res.ok) return { ok: true };
+
+    const body = await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        error: "Your API key was rejected. Check it in Settings.",
+      };
+    }
+    return { ok: false, error: parseNimError(res.status, body) };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return { ok: false, error: "The model didn't respond in time (timeout)." };
+    }
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Could not reach NVIDIA NIM. Check your connection.",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

@@ -141,7 +141,7 @@ export function SettingsForm({ defaults, hasApiKey }: Props) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <GenerationFields />
+            <GenerationFields allowCustomModels />
           </CardContent>
         </Card>
 
