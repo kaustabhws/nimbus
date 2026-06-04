@@ -14,7 +14,9 @@ import type { MessageMetricDTO } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Long generations need headroom; without this the platform can kill the
+// function mid-stream. (Vercel: Hobby caps at 60s, Pro/Enterprise allow this.)
+export const maxDuration = 300;
 
 function json(body: unknown, status: number) {
   return new Response(JSON.stringify(body), {
@@ -203,6 +205,30 @@ export async function POST(req: Request) {
       let firstTokenAt: number | null = null;
       const startTime = Date.now();
       let hardError: string | null = null;
+      let lastSavedAt = 0;
+      let savedLength = 0;
+
+      // Checkpoint the in-progress message so a long response that gets cut off
+      // (function timeout, dropped connection) survives a page refresh instead
+      // of vanishing. Creates the row on first call, then updates it.
+      const checkpoint = async () => {
+        try {
+          await prisma.message.upsert({
+            where: { id: assistantMessageId },
+            create: {
+              id: assistantMessageId,
+              conversationId: cid,
+              role: "ASSISTANT",
+              content: text,
+              reasoning: reasoningText || null,
+              model: modelId,
+            },
+            update: { content: text, reasoning: reasoningText || null },
+          });
+        } catch (err) {
+          console.error("failed to checkpoint assistant message", err);
+        }
+      };
 
       try {
         for await (const ev of provider.streamChat({
@@ -221,6 +247,14 @@ export async function POST(req: Request) {
             send({ type: "reasoning", value: ev.value });
           } else if (ev.type === "usage") {
             usage = ev.value;
+          }
+
+          // Persist a checkpoint at most once per second when content has grown.
+          const len = text.length + reasoningText.length;
+          if (len > savedLength && Date.now() - lastSavedAt > 1000) {
+            lastSavedAt = Date.now();
+            savedLength = len;
+            await checkpoint();
           }
         }
       } catch (err) {
@@ -250,12 +284,14 @@ export async function POST(req: Request) {
 
       const hasContent = text.length > 0 || reasoningText.length > 0;
 
-      // ── Persist ──
+      // ── Final persist (full content + metrics) ──
+      // Upserts so it reconciles with any streamed checkpoint above.
       if (hasContent) {
         try {
           await prisma.$transaction([
-            prisma.message.create({
-              data: {
+            prisma.message.upsert({
+              where: { id: assistantMessageId },
+              create: {
                 id: assistantMessageId,
                 conversationId: cid,
                 role: "ASSISTANT",
@@ -266,13 +302,31 @@ export async function POST(req: Request) {
                 completionTokens: usage.completionTokens || null,
                 totalTokens: usage.totalTokens || null,
               },
+              update: {
+                content: text,
+                reasoning: reasoningText || null,
+                promptTokens: usage.promptTokens || null,
+                completionTokens: usage.completionTokens || null,
+                totalTokens: usage.totalTokens || null,
+              },
             }),
-            prisma.generationMetric.create({
-              data: {
+            prisma.generationMetric.upsert({
+              where: { messageId: assistantMessageId },
+              create: {
                 id: randomUUID(),
                 userId: user.id,
                 conversationId: cid,
                 messageId: assistantMessageId,
+                model: modelId,
+                reasoningEnabled: config.reasoning,
+                totalTimeMs,
+                ttftMs,
+                tokensPerSecond,
+                promptTokens: usage.promptTokens,
+                completionTokens,
+                totalTokens,
+              },
+              update: {
                 model: modelId,
                 reasoningEnabled: config.reasoning,
                 totalTimeMs,

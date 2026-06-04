@@ -150,14 +150,26 @@ function MessageItemImpl({
         )
       )}
 
-      {/* Inline error + retry (assistant) */}
+      {/* Failed turn — rendered as an assistant message bubble so it reads as
+          a response in the conversation, with retry beneath it. */}
       {isError && (
-        <div className="mt-2 flex max-w-[85%] flex-col gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-          <div className="flex items-start gap-2 text-sm text-destructive">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>
-              {errorText ?? "The assistant couldn't respond."}
-            </span>
+        <div
+          className={cn(
+            "flex w-full max-w-[85%] flex-col gap-2",
+            message.content && "mt-1.5",
+          )}
+        >
+          <div className="rounded-2xl rounded-bl-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+            <div className="flex items-center gap-2 font-medium text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              {message.content
+                ? "Response interrupted"
+                : "Couldn't generate a response"}
+            </div>
+            <p className="mt-1 wrap-break-word text-destructive/90">
+              {errorText ??
+                "Something went wrong while generating a response."}
+            </p>
           </div>
           <div>
             <Button size="sm" variant="outline" onClick={onRetry}>
